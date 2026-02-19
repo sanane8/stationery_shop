@@ -1,0 +1,498 @@
+{% extends 'base.html' %}
+{% load humanize tz querystring %}
+
+{% block page_title %}Sales{% endblock %}
+
+{% block extra_css %}
+<style>
+.bg-gradient-primary {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
+}
+
+.product-list {
+    max-width: 300px;
+}
+
+.product-item {
+    line-height: 1.4;
+}
+
+.payment-item {
+    line-height: 1.4;
+}
+
+.payment-badge {
+    font-size: 0.85rem;
+    padding: 0.25rem 0.5rem;
+}
+
+.payment-cash {
+    background-color: #28a745;
+    color: white;
+}
+
+.payment-mpesa {
+    background-color: #25d366;
+    color: white;
+}
+
+.payment-bank {
+    background-color: #6c757d;
+    color: white;
+}
+
+.payment-debt {
+    background-color: #ffc107;
+    color: #212529;
+}
+
+.user-info {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.fw-medium {
+    font-weight: 500;
+}
+
+.empty-state {
+    max-width: 400px;
+    margin: 0 auto;
+}
+
+.table th {
+    border-top: none !important;
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+
+.table td {
+    vertical-align: middle;
+    border-color: #dee2e6;
+}
+
+.badge {
+    font-size: 0.75rem;
+}
+
+.card-header {
+    border-bottom: 2px solid #667eea;
+}
+
+.table-warning {
+    background-color: #fff3cd !important;
+}
+
+.btn-sm {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.8rem;
+}
+
+.text-end {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.text-center {
+    text-align: center;
+}
+
+.align-middle td {
+    vertical-align: middle;
+}
+
+.profit-column {
+    min-width: 160px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+</style>
+{% endblock %}
+
+{% block page_actions %}
+<div class="d-flex justify-content-between align-items-center">
+    <div class="btn-group" role="group">
+        <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary">
+            <i class="fas fa-arrow-left"></i> Back to Dashboard
+        </a>
+        <a href="{% url 'create_sale' %}" class="btn btn-primary">
+            <i class="fas fa-plus"></i> New Sale
+        </a>
+        <a href="{% url 'sales_chart' %}" class="btn btn-info">
+            <i class="fas fa-chart-line"></i> Sales Chart
+        </a>
+    </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<!-- Filters -->
+<div class="card mb-4">
+    <div class="card-body">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col">
+                <label for="start_date" class="form-label">Start Date</label>
+                <input type="date" class="form-control form-control-sm" id="start_date" name="start_date" value="{{ start_date }}">
+            </div>
+            <div class="col">
+                <label for="end_date" class="form-label">End Date</label>
+                <input type="date" class="form-control form-control-sm" id="end_date" name="end_date" value="{{ end_date }}">
+            </div>
+            <div class="col">
+                <label for="payment_status" class="form-label">Payment Status</label>
+                <select class="form-select form-select-sm" id="payment_status" name="payment_status">
+                    <option value="all" {% if payment_status == 'all' %}selected{% endif %}>All</option>
+                    <option value="paid" {% if payment_status == 'paid' %}selected{% endif %}>Paid</option>
+                    <option value="unpaid" {% if payment_status == 'unpaid' %}selected{% endif %}>Unpaid</option>
+                </select>
+            </div>
+            <div class="col">
+                <label for="product" class="form-label">Product</label>
+                <input type="text" class="form-control form-control-sm" id="product" name="product" value="{{ product_search }}" placeholder="Product name…">
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary btn-sm me-1">
+                    <i class="fas fa-search"></i> Filter
+                </button>
+                <a href="{% url 'sales_list' %}" class="btn btn-outline-secondary btn-sm">
+                    <i class="fas fa-times"></i> Clear
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Daily Totals and Profit (report with fields like Daily Summary; respects date & product filters) -->
+{% if daily_sales %}
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <strong>Daily Summary</strong>
+        {% if product_search %}
+        <span class="badge bg-info">Filtered by product: {{ product_search }}</span>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-sm table-striped">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        {% if product_search %}
+                        <th>Product names sold</th>
+                        {% endif %}
+                        <th class="text-end">Total Sold (TZS)</th>
+                        <th class="text-end">Profit (TZS)</th>
+                        {% if product_search %}
+                        <th class="text-end">Qty “{{ product_search }}”</th>
+                        {% endif %}
+                        <th class="text-center">Number of Sales</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for d in daily_sales %}
+                    <tr>
+                        <td>{{ d.date|date:"Y-m-d" }}</td>
+                        {% if product_search %}
+                        <td>{{ d.product_names|join:", "|default:"—" }}</td>
+                        {% endif %}
+                        <td class="text-end text-success">TZS {{ d.revenue|floatformat:0|intcomma }}</td>
+                        <td class="text-end">TZS {{ d.profit|floatformat:0|intcomma }}</td>
+                        {% if product_search %}
+                        <td class="text-end">{{ d.product_qty|floatformat:0|intcomma }}</td>
+                        {% endif %}
+                        <td class="text-center">{{ d.count }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr class="table-primary fw-bold">
+                        <td>Total</td>
+                        {% if product_search %}
+                        <td>—</td>
+                        {% endif %}
+                        <td class="text-end text-success">TZS {{ daily_summary_total_sold|floatformat:0|intcomma }}</td>
+                        <td class="text-end">TZS {{ daily_summary_total_profit|floatformat:0|intcomma }}</td>
+                        {% if product_search %}
+                        <td class="text-end">{{ daily_summary_total_product_qty|floatformat:0|intcomma }}</td>
+                        {% endif %}
+                        <td class="text-center">—</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+    <div class="card-footer text-muted small">
+        Summary shows totals for the currently filtered sales.
+        {% if product_search %}Only sales containing “{{ product_search }}” are included.{% endif %}
+    </div>
+</div>
+{% endif %}
+
+<!-- Sales Table -->
+<div class="card shadow-sm">
+    <div class="card-header bg-gradient-primary text-white">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h6 class="m-0 font-weight-bold mb-1">
+                    <i class="fas fa-shopping-cart me-2"></i>Sales Records
+                </h6>
+                <small class="opacity-75">Showing {{ sales.paginator.count }} sales</small>
+            </div>
+            <div class="d-flex gap-2">
+                <span class="badge bg-white text-primary">
+                    <i class="fas fa-filter"></i> 
+                    {% if payment_status != 'all' %}{{ payment_status|title }}{% else %}All{% endif %}
+                </span>
+                {% if product_search %}
+                <span class="badge bg-white text-info">
+                    <i class="fas fa-box"></i> {{ product_search }}
+                </span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="card-body p-0">
+        {% if sales %}
+            <div class="table-responsive">
+                <table class="table table-hover table-striped align-middle mb-0">
+                    <colgroup>
+                        <col style="width: 80px;" />
+                        <col style="width: 140px;" />
+                        <col style="width: 320px;" />
+                        <col style="width: 160px;" />
+                        <col style="width: 140px;" />
+                        <col style="width: 120px;" />
+                        <col style="width: 160px;" />
+                        <col style="width: 100px;" />
+                    </colgroup>
+                    <thead class="table-light">
+                        <tr>
+                            <th class="border-0 text-center">
+                                <i class="fas fa-hashtag text-muted"></i>
+                                <small class="d-block">ID</small>
+                            </th>
+                            <th class="border-0">
+                                <i class="fas fa-calendar text-muted"></i>
+                                <small class="d-block">Date</small>
+                            </th>
+                            <th class="border-0">
+                                <i class="fas fa-box text-muted"></i>
+                                <small class="d-block">Products</small>
+                            </th>
+                            <th class="border-0 text-end profit-column">
+                                <i class="fas fa-chart-line text-muted"></i>
+                                <small class="d-block">Profit</small>
+                            </th>
+                            <th class="border-0 text-end">
+                                <i class="fas fa-money-bill-wave text-muted"></i>
+                                <small class="d-block">Amount</small>
+                            </th>
+                            <th class="border-0">
+                                <i class="fas fa-credit-card text-muted"></i>
+                                <small class="d-block">Payment</small>
+                            </th>
+                            <th class="border-0 text-center">
+                                <i class="fas fa-info-circle text-muted"></i>
+                                <small class="d-block">Status</small>
+                            </th>
+                            <th class="border-0">
+                                <i class="fas fa-user text-muted"></i>
+                                <small class="d-block">Created By</small>
+                            </th>
+                            <th class="border-0 text-center">
+                                <i class="fas fa-cogs text-muted"></i>
+                                <small class="d-block">Actions</small>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for sale in sales %}
+                        <tr class="{% if not sale.is_paid %}table-warning{% endif %}">
+                            <td class="text-center">
+                                <span class="badge bg-light text-dark fw-bold">#{{ sale.id }}</span>
+                            </td>
+                            <td>
+                                <div class="d-flex flex-column">
+                                    <strong class="text-primary">{{ sale.sale_date|localtime|date:"M d, Y" }}</strong>
+                                    <small class="text-muted">{{ sale.sale_date|localtime|date:"H:i" }}</small>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="product-list">
+                                    {% for item in sale.items.all %}
+                                        <div class="product-item mb-1">
+                                            <span class="badge bg-light text-dark me-1">
+                                                <i class="fas fa-tag"></i> {{ item.item.name }}
+                                            </span>
+                                            <span class="badge bg-info text-white">
+                                                <i class="fas fa-cubes"></i> {{ item.quantity }}
+                                            </span>
+                                            {% if not forloop.last %}<br>{% endif %}
+                                        </div>
+                                    {% empty %}
+                                        {% if "Payment for" in sale.notes %}
+                                            <div class="payment-item">
+                                                <span class="badge bg-success text-white">
+                                                    <i class="fas fa-money-bill-wave"></i> Payment
+                                                </span>
+                                                <div class="small text-muted mt-1">
+                                                    <i class="fas fa-sticky-note"></i> {{ sale.notes }}
+                                                </div>
+                                            </div>
+                                        {% elif sale.products %}
+                                            <span class="badge bg-light text-dark">
+                                                <i class="fas fa-box"></i> {{ sale.products }}
+                                            </span>
+                                        {% else %}
+                                            <span class="text-muted">
+                                                <i class="fas fa-exclamation-triangle"></i> No items
+                                            </span>
+                                        {% endif %}
+                                    {% endfor %}
+                                </div>
+                            </td>
+                            <td class="text-end profit-column">
+                                <span class="fw-bold {% if sale.annotated_profit > 0 %}text-success{% else %}text-danger{% endif %}">
+                                    TZS {{ sale.annotated_profit|default:0|floatformat:0|intcomma }}
+                                </span>
+                            </td>
+                            <td class="text-end">
+                                <span class="fw-bold text-primary">
+                                    TZS {{ sale.total_amount|floatformat:0|intcomma }}
+                                </span>
+                            </td>
+                            <td>
+                                <span class="payment-badge payment-{{ sale.payment_method }}">
+                                    {% if sale.payment_method == 'cash' %}
+                                        <i class="fas fa-money-bill"></i> Cash
+                                    {% elif sale.payment_method == 'mpesa' %}
+                                        <i class="fas fa-mobile-alt"></i> M-Pesa
+                                    {% elif sale.payment_method == 'bank' %}
+                                        <i class="fas fa-university"></i> Bank
+                                    {% elif sale.payment_method == 'debt' %}
+                                        <i class="fas fa-hand-holding-usd"></i> Debt
+                                    {% else %}
+                                        <i class="fas fa-question-circle"></i> {{ sale.get_payment_method_display }}
+                                    {% endif %}
+                                </span>
+                            </td>
+                            <td class="text-center">
+                                {% if sale.is_paid %}
+                                    <span class="badge bg-success">
+                                        <i class="fas fa-check-circle"></i> Paid
+                                    </span>
+                                {% else %}
+                                    <span class="badge bg-warning">
+                                        <i class="fas fa-clock"></i> Unpaid
+                                    </span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div class="user-info">
+                                    {% if sale.created_by_display %}
+                                        <i class="fas fa-user-circle text-muted"></i>
+                                        <span class="fw-medium">{{ sale.created_by_display }}</span>
+                                    {% elif sale.created_by %}
+                                        <i class="fas fa-user-circle text-muted"></i>
+                                        <span class="fw-medium">{{ sale.created_by.get_full_name|default:sale.created_by.username }}</span>
+                                    {% else %}
+                                        <span class="text-muted">
+                                            <i class="fas fa-user-slash"></i> System
+                                        </span>
+                                    {% endif %}
+                                </div>
+                            </td>
+                            <td class="text-center">
+                                <div class="btn-group btn-group-sm" role="group">
+                                    <a href="{% url 'sale_detail' sale.pk %}" class="btn btn-outline-primary btn-sm" title="View Sale Details">
+                                        <i class="fas fa-eye"></i>
+                                    </a>
+                                    <a href="{% url 'print_invoice' sale.pk %}" target="_blank" class="btn btn-outline-secondary btn-sm" title="Print Invoice">
+                                        <i class="fas fa-print"></i>
+                                    </a>
+                                    {% if is_admin %}
+                                    <form method="post" action="{% url 'delete_sale' sale.pk %}" class="d-inline">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-outline-danger btn-sm" title="Delete Sale" onclick="return confirm('Delete sale and restore stock?');">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
+                                    {% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="text-center py-5">
+                <div class="empty-state">
+                    <i class="fas fa-shopping-cart fa-4x text-muted mb-3"></i>
+                    <h5 class="text-muted">No Sales Found</h5>
+                    <p class="text-muted mb-4">
+                        {% if start_date or end_date or payment_status != 'all' or product_search %}
+                            No sales match your current filters.
+                        {% else %}
+                            Start by creating your first sale to track your business performance.
+                        {% endif %}
+                    </p>
+                    <a href="{% url 'create_sale' %}" class="btn btn-primary btn-lg">
+                        <i class="fas fa-plus me-2"></i>Create Your First Sale
+                    </a>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+    <div class="card-footer bg-light">
+        <div class="row align-items-center">
+            <div class="col-md-6">
+                <small class="text-muted">
+                    <i class="fas fa-info-circle"></i>
+                    {% if start_date or end_date or payment_status != 'all' or product_search %}
+                        Showing filtered results. 
+                        <a href="{% url 'sales_list' %}" class="text-primary">Clear all filters</a>
+                    {% else %}
+                        Showing all sales records.
+                    {% endif %}
+                </small>
+            </div>
+            <div class="col-md-6 text-end">
+                <div class="btn-group" role="group">
+                    <a href="{% url 'sales_daily_export' %}?start_date={{ start_date|default:'' }}&end_date={{ end_date|default:'' }}&payment_status={{ payment_status }}{% if product_search %}&product={{ product_search|urlencode }}{% endif %}" class="btn btn-outline-success btn-sm">
+                        <i class="fas fa-file-csv me-1"></i> Export CSV
+                    </a>
+                    <a href="{% url 'sales_daily_print' %}?start_date={{ start_date|default:'' }}&end_date={{ end_date|default:'' }}&payment_status={{ payment_status }}{% if product_search %}&product={{ product_search|urlencode }}{% endif %}" target="_blank" class="btn btn-outline-primary btn-sm">
+                        <i class="fas fa-print me-1"></i> Print Report
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% if page_obj.has_other_pages %}
+<nav aria-label="Sales pagination" class="mt-3">
+    <ul class="pagination justify-content-center">
+        {% if page_obj.has_previous %}
+            <li class="page-item"><a class="page-link" href="?{% url_replace 'page' page_obj.previous_page_number %}">Previous</a></li>
+        {% else %}
+            <li class="page-item disabled"><span class="page-link">Previous</span></li>
+        {% endif %}
+        {% for num in page_obj.paginator.page_range %}
+            {% if num == page_obj.number %}
+                <li class="page-item active"><span class="page-link">{{ num }}</span></li>
+            {% else %}
+                <li class="page-item"><a class="page-link" href="?{% url_replace 'page' num %}">{{ num }}</a></li>
+            {% endif %}
+        {% endfor %}
+        {% if page_obj.has_next %}
+            <li class="page-item"><a class="page-link" href="?{% url_replace 'page' page_obj.next_page_number %}">Next</a></li>
+        {% else %}
+            <li class="page-item disabled"><span class="page-link">Next</span></li>
+        {% endif %}
+    </ul>
+</nav>
+{% endif %}
+{% endblock %}
